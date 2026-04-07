@@ -64,3 +64,5 @@ out
 .local/
 .ssh/
 *.swp
+.ipython
+.ipynb_checkpoints/
