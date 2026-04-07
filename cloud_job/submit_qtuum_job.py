@@ -172,7 +172,10 @@ if __name__ == "__main__":
     print('M:job starting, nCirc=%d  nq=%d  shots/circ=%d at %s  ...'%(nCirc,qcTketL[0].n_qubits,numShots,args.backend))
 
     #qnx.login_with_credentials()
-    project = qnx.projects.get_or_create(name="qcrank-feb-13")
+    devName = "H2-1E" # Use for error-modelled emulation of H2.
+    #myAccount = 'CSC641'
+    myAccount = 'CHM170'
+    project = qnx.projects.get_or_create(name="march-tket")
     qnx.context.set_active_project(project)
    
     crefL=push_circ_to_nexus(qcTketL,expMD)

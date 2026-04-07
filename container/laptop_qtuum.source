@@ -6,7 +6,7 @@ source /Users/balewski/.ssh/qtuum.creds bert
 env |grep MY_QTUUM  # activate to see the creds
 
 
-IMG=balewski/ubu24-qtuum:p1i
+IMG=balewski/ubu24-qtuum:p3d
 
 echo launch image $IMG
 echo you are launching Podman image ...  remeber to exit

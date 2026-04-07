@@ -5,7 +5,7 @@ import numpy as np
 import time, os
 import yaml
 from datetime import datetime
-import pytz
+#import pytz
 
 from pprint import pprint
 import csv
