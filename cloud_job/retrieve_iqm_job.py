@@ -18,7 +18,7 @@ from toolbox.Util_H5io4 import  read4_data_hdf5, write4_data_hdf5
 from iqm.qiskit_iqm import IQMProvider ,IQMJob
 from qiskit.providers.jobstatus import JobStatus
 
-from toolbox.Util_IOfunc import dateT2Str, iso_to_localtime
+from toolbox.Util_IOfunc import dateT2Str
 from datetime import datetime
 from time import time, sleep,localtime
 
@@ -57,21 +57,30 @@ def harvest_iqm_results(job,md,bigD,T0=None):  # many circuits
     #print(dir(jobRes))
 
     
+    def to_datetime(x):
+        if isinstance(x, datetime): return x
+        return datetime.fromisoformat(x.replace('Z','+00:00'))
+
     def time_diff_sec(x, y):
-        dt1 = datetime.fromisoformat(x)
-        dt2 = datetime.fromisoformat(y)
+        dt1 = to_datetime(x)
+        dt2 = to_datetime(y)
         time_diff = dt2 - dt1
         return time_diff.total_seconds()
 
-    #pprint(jobRes.to_dict())
-    tstampD=jobRes.timestamps
+    def timeline_entry_val(rec,name):
+        if isinstance(rec,dict): return rec[name]
+        return getattr(rec,name)
+
+    resD=jobRes.to_dict()
+    #pprint(resD)
+    timeline=resD['timeline']
     #pprint(tstampD)
 
-    t0=tstampD['compile_start']
-    t1=tstampD['execution_start']
-    t2=tstampD['execution_end']
-    qa['quantum_seconds']= time_diff_sec(t0,t2)
-    qa['timestamp_running']=dateT2Str(iso_to_localtime(t2))
+    tstampD={timeline_entry_val(rec,'status'):timeline_entry_val(rec,'timestamp') for rec in timeline}
+    t1=tstampD['execution_started']
+    t2=timeline_entry_val(timeline[-1],'timestamp')
+    qa['quantum_seconds']= time_diff_sec(t1,t2)
+    qa['timestamp_running']=dateT2Str(to_datetime(t2).astimezone().timetuple())
     
     nCirc=len(cntDL)
     jstat=str(job.status())

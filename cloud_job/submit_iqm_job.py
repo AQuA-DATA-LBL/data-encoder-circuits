@@ -46,7 +46,7 @@ from datacircuits.ParametricQCrankV2 import  ParametricQCrankV2 as QCrankV2, qcr
 #=================================
 if __name__ == "__main__":
     np.set_printoptions(precision=3)
-    args=commandline_parser(backName='sirius',provName="IQM_cloud")
+    args=commandline_parser(backName='emerald',provName="IQM_cloud")
     outPath=os.path.join(args.basePath,'jobs')
     assert os.path.exists(outPath)
 
@@ -68,7 +68,7 @@ if __name__ == "__main__":
     print('M: ideal gates count:', qcP.count_ops())
     if args.verb>2 or nq_addr<4:  print(qcrankObj.circuit.draw())
     
-    if args.exportQPY:
+    if args.exportQPY1:
         from qiskit import qpy
         circF='out/qcrank_nqa%d_nqd%d.qpy'%(nq_addr,nq_data)
         with open(circF, 'wb') as fd:
@@ -123,12 +123,12 @@ if __name__ == "__main__":
   
     job = backend.run(qcEL, shots=args.numShot)
 
-    harvest_submitMeta(job,expMD,args) 
+    harvest_submitMeta(job.job_id(),expMD,args) 
     
     #...... WRITE  OUTPUT .........
     outF=os.path.join(outPath,expMD['short_name']+'.iqm.h5')
     write4_data_hdf5(expD,outF,expMD)
-    print('M:end --expName   %s   %s  %s '%(expMD['short_name'],expMD['hash'], args.backend))
+    print('M:  basePath=%s'%(args.basePath))
     print('   ./retrieve_iqm_job.py  --basePath  $basePath  --expName   %s   \n'%(expMD['short_name'] ))
 
     
