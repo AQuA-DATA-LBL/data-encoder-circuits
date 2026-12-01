@@ -36,6 +36,7 @@ def get_parser():
     parser.add_argument("-v","--verb",type=int, help="increase output verbosity", default=1)
     parser.add_argument("--basePath",default='out',help="head dir for set of experiments")
     parser.add_argument('-e',"--expName",  default='exp_62a15b79',help='IBMQ experiment name assigned during submission')
+    parser.add_argument("--format2025", action='store_true', default=False, help="use legacy qiskit-ionq job.result() parser without v0.4 child-status/payload handling")
 
     args = parser.parse_args()
 
@@ -47,13 +48,86 @@ def get_parser():
     return args
 
 #...!...!....................
-def harvest_ionq_results(job,md,bigD,T0=None):  # many circuits
+def fetch_ionq_v04_result(job):
+    '''Adapt to current IonQ v0.4 result payloads:
+       - Detects failed child jobs hidden behind parent status=completed
+         (where aggregated probabilities return {child_uuid: {"status": "failed"}})
+         and reports the IonQ failure code/message (e.g. QuotaExhaustedError).
+       - Preserves child_job_ids order and normalizes numeric probabilities to float
+         before handing per-circuit histograms to IonQJob._format_result().
+    '''
+    jid = job.job_id()
+    rurl = getattr(job, '_results_url', None)
+    child_ids = getattr(job, '_children', None) or []
+
+    if not rurl:
+        print(f'ERROR: IonQ job {jid} has no results URL despite status=DONE.')
+        for idx, cid in enumerate(child_ids):
+            cm = job._client.retrieve_job(cid)
+            cf = cm.get('failure') or {}
+            msg = cf.get('message') or cf.get('error') or ''
+            print(f'  child[{idx}] {cid}: status={cm.get("status")}, code={cf.get("code")}, message={msg}')
+        exit(99)
+
+    raw_res = job._client.get_results(results_url=rurl)
+
+    # Multi-circuit dict keyed by child_job_id: {child_uuid: {state_int_str: prob} | {"status": "failed"}}
+    is_multi_dict = (
+        isinstance(raw_res, dict)
+        and (bool(child_ids) or (len(raw_res) > 0 and all(isinstance(v, dict) for v in raw_res.values())))
+    )
+
+    if is_multi_dict:
+        ordered_cids = child_ids if child_ids else list(raw_res.keys())
+        failed_cids = []
+        data_list = []
+        for idx, cid in enumerate(ordered_cids):
+            entry = raw_res.get(cid)
+            if not isinstance(entry, dict) or not entry or 'status' in entry:
+                failed_cids.append((idx, cid, entry))
+            else:
+                data_list.append({str(k): float(p) for k, p in entry.items()})
+
+        if failed_cids:
+            print(f'ERROR: IonQ parent job {jid} reported status=DONE, but {len(failed_cids)}/{len(ordered_cids)} child job(s) failed:')
+            for idx, cid, entry in failed_cids:
+                cm = job._client.retrieve_job(cid)
+                cf = cm.get('failure') or {}
+                msg = cf.get('message') or cf.get('error') or str(entry)
+                print(f'  child[{idx}] {cid}: status={cm.get("status")}, code={cf.get("code")}, message={msg}')
+            exit(99)
+
+        return job._format_result(data_list)
+
+    # Single-circuit dict: {state_int_str: prob} or {"status": "failed"}
+    if isinstance(raw_res, dict):
+        if 'status' in raw_res or not raw_res:
+            jm = job._client.retrieve_job(jid)
+            jf = jm.get('failure') or {}
+            msg = jf.get('message') or jf.get('error') or str(raw_res)
+            print(f'ERROR: IonQ job {jid} returned invalid result payload: code={jf.get("code")}, message={msg}')
+            exit(99)
+        data_list = [{str(k): float(p) for k, p in raw_res.items()}]
+        return job._format_result(data_list)
+
+    if isinstance(raw_res, list):
+        data_list = [{str(k): float(p) for k, p in item.items()} for item in raw_res]
+        return job._format_result(data_list)
+
+    return job._format_result(raw_res)
+
+
+#...!...!....................
+def harvest_ionq_results(job,md,bigD,T0=None,format2025=False):  # many circuits
     print(type(job))
     #assert isinstance(job, IonQJob)
    
     pmd=md['payload']
     #pprint(pmd)
-    jobRes=job.result()  # they come from backend.run, not from Sampler()
+    if format2025:
+        jobRes=job.result()  # legacy qiskit-ionq parser
+    else:
+        jobRes=fetch_ionq_v04_result(job)  # current IonQ v0.4 payload & child-error handler
 
     nCirc=pmd['num_sample']
     cntDL=jobRes.get_counts()
@@ -116,7 +190,14 @@ if __name__ == "__main__":
     T0=time()
     i=0
     while True:
-        jstat=job.status()
+        try:
+            jstat=job.status()
+        except Exception as ex:
+            if args.format2025: raise
+            jf = getattr(job, '_metadata', {}).get('failure') or {}
+            msg = jf.get('message') or jf.get('error') or str(ex)
+            print(f'ERROR: IonQ job {jid} failed: code={jf.get("code")}, message={msg}')
+            exit(99)
         elaT=time()-T0
         print('M:i=%d  status=%s, elaT=%.1f sec'%(i,jstat,elaT))
         if jstat==JobStatus.DONE: break
@@ -124,7 +205,7 @@ if __name__ == "__main__":
         i+=1; sleep(20)
     print('M: got results')#, type(job))
 
-    harvest_ionq_results(job,expMD,expD)
+    harvest_ionq_results(job,expMD,expD,format2025=args.format2025)
 
    
     if args.verb>2: pprint(expMD)
